@@ -37,8 +37,8 @@ function toImmersiveStyle(style: GlassStyle): uiMaterial.ImmersiveStyle {
   return uiMaterial.ImmersiveStyle.REGULAR;
 }
 
-export function glassMaterial(style: GlassStyle,
-  isDark: boolean): uiMaterial.Material | undefined {
+export function glassMaterial(style: GlassStyle, isDark: boolean,
+  tint: ResourceColor = Color.Transparent): uiMaterial.Material | undefined {
   if (!deviceInfo.apiAvailable('26.0.0')) {
     return undefined;
   }
@@ -47,7 +47,7 @@ export function glassMaterial(style: GlassStyle,
   }
   const opts: uiMaterial.ImmersiveOptions = {
     style: toImmersiveStyle(style),
-    materialColor: Color.Transparent,
+    materialColor: tint,
     interactive: true
   };
   if (!isDark) {
@@ -57,7 +57,8 @@ export function glassMaterial(style: GlassStyle,
   return new uiMaterial.ImmersiveMaterial(opts);
 }
 
-export function chipMaterial(isDark: boolean): uiMaterial.Material | undefined {
+export function chipMaterial(isDark: boolean,
+  tint: ResourceColor = Color.Transparent): uiMaterial.Material | undefined {
   if (!deviceInfo.apiAvailable('26.0.0')) {
     return undefined;
   }
@@ -66,7 +67,7 @@ export function chipMaterial(isDark: boolean): uiMaterial.Material | undefined {
   }
   const opts: uiMaterial.ImmersiveOptions = {
     style: toImmersiveStyle(GlassStyle.ULTRA_THIN),
-    materialColor: Color.Transparent,
+    materialColor: tint,
     interactive: true
   };
   if (!isDark) {
@@ -87,3 +88,5 @@ export function glassSurfaceBlur(glass: uiMaterial.Material | undefined): BlurSt
 export function glassBorderColor(): ResourceColor {
   return $r('app.color.ag_glass_border');
 }
+
+

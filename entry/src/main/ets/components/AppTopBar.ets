@@ -13,10 +13,10 @@ export class AppTopBarAction {
 
 @ComponentV2
 export struct AppTopBar {
-  @Param title: string = '';
+  @Param title: ResourceStr = '';
   @Param subtitle: string = '';
   @Param actions: AppTopBarAction[] = [];
-  @Param segments: string[] = [];
+  @Param segments: ResourceStr[] = [];
   @Param segmentIndex: number = 0;
   @Param scrolled: boolean = false;
   @Param onSegmentSelect: (index: number) => void = (_index: number): void => {};
@@ -39,21 +39,19 @@ export struct AppTopBar {
 
   @Builder
   actionButton(action: AppTopBarAction, index: number): void {
-    Button({ type: ButtonType.Circle }) {
+    Row() {
       SymbolGlyph(action.icon)
         .fontSize(20)
-        .fontColor([$r('app.color.ag_text_primary')])
+        .fontColor([$r('sys.color.icon_secondary')])
     }
-    .width(40)
-    .height(40)
+    .width(36)
+    .height(36)
+    .borderRadius(20)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .alignSelf(ItemAlign.Center)
     .backgroundColor($r('app.color.ag_topbar_glass'))
     .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-    .shadow({
-      radius: 8,
-      color: $r('app.color.ag_glass_shadow'),
-      offsetX: 0,
-      offsetY: 2
-    })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .onClick(() => {
       this.onAction(index);
@@ -62,28 +60,30 @@ export struct AppTopBar {
   }
 
   @Builder
-  segmentChip(label: string, index: number): void {
-    Text(label)
-      .fontSize(FontSize.body)
-      .fontWeight(this.segmentIndex === index ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.segmentIndex === index
-        ? $r('app.color.ag_text_on_accent')
-        : $r('app.color.ag_text_secondary'))
-      .textAlign(TextAlign.Center)
-      .layoutWeight(1)
-      .height(36)
-      .borderRadius(18)
-      .backgroundColor(this.segmentIndex === index
-        ? $r('app.color.ag_accent')
-        : $r('app.color.ag_topbar_glass'))
-      .backgroundBlurStyle(this.segmentIndex === index
-        ? BlurStyle.NONE
-        : BlurStyle.COMPONENT_THICK)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .onClick(() => {
-        this.onSegmentSelect(index);
-      })
-      .id('topbar_segment_' + index)
+  segmentChip(label: ResourceStr, index: number): void {
+    Row() {
+      Text(label)
+        .fontSize(16)
+        .fontColor(this.segmentIndex === index
+          ? $r('app.color.ag_text_on_accent')
+          : $r('app.color.ag_text_secondary'))
+    }
+    .height(36)
+    .padding({ left: Dimens.lg, right: Dimens.lg })
+    .borderRadius(20)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.segmentIndex === index
+      ? $r('app.color.ag_accent')
+      : $r('app.color.ag_topbar_glass'))
+    .backgroundBlurStyle(this.segmentIndex === index
+      ? BlurStyle.NONE
+      : BlurStyle.COMPONENT_THICK)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      this.onSegmentSelect(index);
+    })
+    .id('topbar_segment_' + index)
   }
 
   build() {
@@ -93,13 +93,13 @@ export struct AppTopBar {
           Text(this.title)
             .fontSize(FontSize.headline)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.ag_text_primary'))
+            .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (this.subtitle.length > 0) {
             Text(this.subtitle)
               .fontSize(FontSize.caption)
-              .fontColor($r('app.color.ag_text_tertiary'))
+              .fontColor($r('sys.color.font_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
@@ -117,9 +117,9 @@ export struct AppTopBar {
 
       if (this.segments.length > 0) {
         Row({ space: Dimens.xs }) {
-          ForEach(this.segments, (label: string, index: number) => {
+          ForEach(this.segments, (label: ResourceStr, index: number) => {
             this.segmentChip(label, index)
-          }, (label: string) => label)
+          }, (_label: ResourceStr, index: number) => index.toString())
         }
         .width('100%')
         .height(AppTopBar.SEGMENT_HEIGHT)
