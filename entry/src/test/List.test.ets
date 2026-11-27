@@ -10,6 +10,7 @@ import requestSpecTest from './RequestSpec.test';
 import codecTest from './Codec.test';
 import viewModelTest from './ViewModel.test';
 import repositoryTest from './Repository.test';
+import markdownParserTest from './MarkdownParser.test';
 import cacheScopeTest from './CacheScope.test';
 import checkStatusDisplayTest from './CheckStatusDisplay.test';
 import displayMetricsTest from './DisplayMetrics.test';
@@ -52,4 +53,5 @@ export default function testsuite() {
   todoRepositoryTest();
   todoStoreTest();
   refreshCoordinatorTest();
+  markdownParserTest();
 }

@@ -205,6 +205,9 @@ struct Index {
         store: this.repoBrowse as RepoBrowseStore,
         onBack: () => {
           this.pathStack.pop();
+        },
+        onOpenWeb: (url: string) => {
+          this.openWeb(url);
         }
       })
     } else if (name === AppRouteName.IssueDetail) {

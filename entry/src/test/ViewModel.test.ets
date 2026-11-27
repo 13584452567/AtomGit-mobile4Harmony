@@ -260,5 +260,60 @@ export default function viewModelTest() {
         expect(b.checks.length).assertEqual(2);
       });
     });
+
+    it('open_loads_readme_from_root_entries', 0, () => {
+      const repo = new FakeRepository();
+      repo.dirResult = [new RepoEntry('file', 'README.md', 'README.md', 10)];
+      repo.fileResult = new RepoFileContent('README.md', 'README.md', 10, '', '# Title', true);
+      const b = new RepoBrowseStore(repo);
+      return b.open('o', 'r').then(() => {
+        expect(b.readme === undefined).assertFalse();
+        expect(b.readme?.text).assertEqual('# Title');
+        expect(b.readmeLoading).assertFalse();
+        expect(b.file === undefined).assertTrue();
+      });
+    });
+
+    it('missing_readme_does_not_fail_repo_open', 0, () => {
+      const repo = new FakeRepository();
+      repo.dirResult = [new RepoEntry('dir', 'src', 'src', 0)];
+      const b = new RepoBrowseStore(repo);
+      return b.open('o', 'r').then(() => {
+        expect(b.state).assertEqual(LoadState.Ready);
+        expect(b.readme === undefined).assertTrue();
+        expect(repo.calls.indexOf('fileContent:README.md') < 0).assertTrue();
+      });
+    });
+
+    it('open_entry_and_back_walk_the_preview_stack', 0, () => {
+      const repo = new FakeRepository();
+      repo.dirResult = [new RepoEntry('dir', 'src', 'src', 0)];
+      repo.fileResult = new RepoFileContent('a.md', 'src/a.md', 4, '', 'text', true);
+      const b = new RepoBrowseStore(repo);
+      const dir = new RepoEntry('dir', 'src', 'src', 0);
+      const file = new RepoEntry('file', 'a.md', 'src/a.md', 4);
+      return b.open('o', 'r')
+        .then(() => b.openEntry(dir))
+        .then(() => {
+          expect(b.isBrowsing()).assertTrue();
+          expect(b.currentPath).assertEqual('src');
+          expect(b.browserTitle()).assertEqual('src');
+          return b.openEntry(file);
+        })
+        .then(() => {
+          expect(b.browserTitle()).assertEqual('a.md');
+          expect(b.file === undefined).assertFalse();
+          return b.backEntry();
+        })
+        .then(() => {
+          expect(b.browserTitle()).assertEqual('src');
+          expect(b.currentPath).assertEqual('src');
+          return b.backEntry();
+        })
+        .then(() => {
+          expect(b.isBrowsing()).assertFalse();
+          expect(b.currentPath).assertEqual('');
+        });
+    });
   });
 }

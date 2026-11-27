@@ -10,16 +10,17 @@ import {
   SuffixText
 } from '@kit.UIDesignKit';
 
-import { CheckRun, RepoEntry } from '../../model/Entities';
+import { CheckRun, RepoEntry, RepoFileContent } from '../../model/Entities';
 import { checkStatusLabel, checkStatusTone } from '../../model/CheckStatusDisplay';
 import { EmptyRepoBrowseStore } from '../../viewmodel/EmptyRepoBrowseStore';
 import { RepoBrowseStore } from '../../viewmodel/RepoBrowseStore';
 import { DisplayMetrics } from '../../common/DisplayMetrics';
 import { ThemeStore } from '../../common/ThemeStore';
 import { Dimens, FontSize, Radius } from '../../components/DesignTokens';
+import { MarkdownView } from '../../components/MarkdownView';
 import { RepoMetaChips } from '../../components/RepoMetaChips';
 import { GlassStyle, glassMaterial, glassOrBackground, glassSurfaceBlur } from '../../components/Materials';
-import { EmptyView, ErrorView, toneColor } from '../../components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, toneColor } from '../../components/StatusViews';
 
 const SEGMENT_TRANSITION: TransitionEffect =
   TransitionEffect.OPACITY
@@ -29,10 +30,25 @@ const SEGMENT_TRANSITION: TransitionEffect =
 const SEGMENT_LABELS: string[] = ['README', '文件', '流水线'];
 const SEGMENT_IDS: string[] = ['repo_tab_readme', 'repo_tab_files', 'repo_tab_ci'];
 
+function isMarkdownFile(path: string): boolean {
+  const lower: string = path.toLowerCase();
+  return lower === 'readme' || lower.endsWith('.md') || lower.endsWith('.markdown')
+    || lower.endsWith('.mdown') || lower.endsWith('.mkd');
+}
+
+function formatRunTime(raw: string): string {
+  if (raw.length === 0) {
+    return '';
+  }
+  const spaced: string = raw.replace('T', ' ');
+  return spaced.endsWith('Z') ? spaced.substring(0, spaced.length - 1) : spaced;
+}
+
 @ComponentV2
 export struct RepoDetailPage {
   @Param store: RepoBrowseStore = new EmptyRepoBrowseStore();
   @Param onBack: () => void = () => {};
+  @Param onOpenWeb: (url: string) => void = () => {};
 
   @Local currentTab: number = 0;
 
@@ -59,24 +75,51 @@ export struct RepoDetailPage {
   }
 
   private async pickEntry(e: RepoEntry): Promise<void> {
-    if (e.isDir()) {
-      await this.store.enterDir(e.path);
-      return;
-    }
-    await this.store.openFile(e.path);
-    this.currentTab = 0;
+    await this.store.openEntry(e);
   }
 
   private handleBack(): void {
-    this.store.goUp().then((moved: boolean) => {
-      if (!moved) {
-        this.onBack();
-      }
-    });
+    if (this.store.isBrowsing()) {
+      this.store.backEntry();
+      return;
+    }
+    this.onBack();
   }
 
   private entrySymbol(e: RepoEntry): Resource {
     return e.isDir() ? $r('sys.symbol.folder') : $r('sys.symbol.doc_text');
+  }
+
+  private isFileLevel(): boolean {
+    if (this.store.browserLevels.length === 0) {
+      return false;
+    }
+    return !this.store.browserLevels[this.store.browserLevels.length - 1].isDir;
+  }
+
+  private readmeText(): string {
+    const readme: RepoFileContent | undefined = this.store.readme;
+    return readme === undefined ? '' : readme.text;
+  }
+
+  private previewText(): string {
+    const file: RepoFileContent | undefined = this.store.file;
+    return file === undefined ? '' : file.text;
+  }
+
+  private previewPath(): string {
+    const file: RepoFileContent | undefined = this.store.file;
+    return file === undefined ? '' : file.path;
+  }
+
+  private previewSize(): number {
+    const file: RepoFileContent | undefined = this.store.file;
+    return file === undefined ? 0 : file.size;
+  }
+
+  private previewHtmlUrl(): string {
+    const file: RepoFileContent | undefined = this.store.file;
+    return file === undefined ? '' : file.htmlUrl;
   }
 
   @Builder
@@ -112,34 +155,23 @@ export struct RepoDetailPage {
   @Builder
   renderReadme(): void {
     Column() {
-      if (!this.metrics.isExpanded()) {
-        Column() {
-          this.repoSummary()
+      if (this.store.readmeLoading) {
+        LoadingView({ text: 'README 加载中…' })
+      } else if (this.store.readme !== undefined && this.store.readme.decodable) {
+        Scroll(this.readmeScroller) {
+          MarkdownView({ source: this.readmeText(), onOpenLink: this.onOpenWeb })
         }
-        .padding({ left: Dimens.lg, right: Dimens.lg, top: Dimens.md })
-      }
-
-      if (this.store.file !== undefined) {
-        if (this.store.file.decodable) {
-          Scroll(this.readmeScroller) {
-            Text(this.store.file.text)
-              .fontSize(13)
-              .lineHeight(20)
-              .width('100%')
-              .padding(Dimens.lg)
-          }
-          .layoutWeight(1)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring)
-          .id('repo_readme_text')
-        } else {
-          Text('该文件不是可显示的文本')
-            .fontSize(FontSize.body)
-            .fontColor($r('app.color.ag_text_secondary'))
-            .padding(Dimens.lg)
-        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .id('repo_readme_text')
+      } else if (this.store.readme !== undefined) {
+        Text('该 README 不是可显示的文本')
+          .fontSize(FontSize.body)
+          .fontColor($r('app.color.ag_text_secondary'))
+          .padding(Dimens.lg)
       } else {
-        EmptyView({ text: '选择文件查看内容' })
+        EmptyView({ text: '该仓库暂无 README' })
       }
     }
     .width('100%')
@@ -150,6 +182,12 @@ export struct RepoDetailPage {
   @Builder
   renderFiles(): void {
     Column() {
+      if (!this.metrics.isExpanded() && !this.store.isBrowsing()) {
+        Column() {
+          this.repoSummary()
+        }
+        .padding({ left: Dimens.lg, right: Dimens.lg, top: Dimens.md })
+      }
       if (this.store.entries.length === 0) {
         EmptyView({ text: '空目录' })
       } else {
@@ -191,6 +229,121 @@ export struct RepoDetailPage {
   }
 
   @Builder
+  browserHeader(): void {
+    Column({ space: Dimens.xs }) {
+      Row({ space: Dimens.sm }) {
+        Button('返回')
+          .fontSize(FontSize.caption)
+          .height(32)
+          .backgroundColor(Color.Transparent)
+          .fontColor($r('app.color.ag_accent'))
+          .onClick(() => {
+            this.handleBack();
+          })
+        Text(this.store.browserTitle())
+          .fontSize(FontSize.title)
+          .fontWeight(FontWeight.Medium)
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor($r('app.color.ag_text_primary'))
+      }
+      .width('100%')
+      if (this.store.currentPath.length > 0) {
+        Text(this.store.currentPath)
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.ag_text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }
+    .width('100%')
+    .padding({ left: Dimens.md, right: Dimens.md, top: Dimens.sm, bottom: Dimens.sm })
+  }
+
+  @Builder
+  renderFilePreview(): void {
+    Column() {
+      if (this.store.file === undefined) {
+        LoadingView({ text: '文件加载中…' })
+      } else if (!this.store.file.decodable) {
+        Column({ space: Dimens.sm }) {
+          Text('该文件不是可显示的文本')
+            .fontSize(FontSize.body)
+            .fontColor($r('app.color.ag_text_secondary'))
+          if (this.previewHtmlUrl().length > 0) {
+            Button('在浏览器中打开')
+              .fontSize(FontSize.caption)
+              .onClick(() => {
+                this.onOpenWeb(this.previewHtmlUrl());
+              })
+          }
+        }
+        .padding(Dimens.lg)
+      } else {
+        Scroll(this.readmeScroller) {
+          if (isMarkdownFile(this.previewPath())) {
+            MarkdownView({ source: this.previewText(), onOpenLink: this.onOpenWeb })
+          } else {
+            Text(this.previewText())
+              .fontSize(13)
+              .lineHeight(20)
+              .width('100%')
+              .padding(Dimens.lg)
+              .copyOption(CopyOptions.InApp)
+          }
+        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .id('repo_file_preview')
+      }
+      if (this.store.file !== undefined) {
+        Row({ space: Dimens.sm }) {
+          Text(this.previewPath())
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.ag_text_secondary'))
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.previewSize().toString() + ' B')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.ag_text_secondary'))
+          if (this.previewHtmlUrl().length > 0) {
+            Button('浏览器打开')
+              .fontSize(FontSize.caption)
+              .height(32)
+              .backgroundColor(Color.Transparent)
+              .fontColor($r('app.color.ag_accent'))
+              .onClick(() => {
+                this.onOpenWeb(this.previewHtmlUrl());
+              })
+          }
+        }
+        .width('100%')
+        .padding({ left: Dimens.lg, right: Dimens.lg, top: Dimens.xs, bottom: Dimens.sm })
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+  }
+
+  @Builder
+  renderBrowser(): void {
+    Column() {
+      this.browserHeader()
+      if (this.isFileLevel()) {
+        this.renderFilePreview()
+      } else {
+        this.renderFiles()
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .transition(SEGMENT_TRANSITION)
+  }
+
+  @Builder
   renderChecks(): void {
     Column() {
       if (this.store.checks.length === 0) {
@@ -199,30 +352,64 @@ export struct RepoDetailPage {
         List({ scroller: this.ciScroller }) {
           ForEach(this.store.checks, (c: CheckRun) => {
             ListItem() {
-              Row({ space: Dimens.md }) {
-                SymbolGlyph($r('sys.symbol.circle_fill'))
-                  .fontSize(10)
-                  .fontColor([toneColor(checkStatusTone(c.status))])
-                Column({ space: 3 }) {
+              Column({ space: Dimens.xs }) {
+                Row({ space: Dimens.sm }) {
+                  SymbolGlyph($r('sys.symbol.circle_fill'))
+                    .fontSize(10)
+                    .fontColor([toneColor(checkStatusTone(c.status))])
                   Text(c.name)
                     .fontSize(FontSize.bodyLarge)
+                    .fontWeight(FontWeight.Medium)
+                    .layoutWeight(1)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .fontColor($r('app.color.ag_text_primary'))
-                  Text(c.branch + ' · ' + checkStatusLabel(c.status))
+                  Text(checkStatusLabel(c.status))
+                    .fontSize(FontSize.caption)
+                    .fontColor(toneColor(checkStatusTone(c.status)))
+                }
+                .width('100%')
+
+                Row({ space: Dimens.xs }) {
+                  Text(c.branch)
                     .fontSize(FontSize.caption)
                     .fontColor($r('app.color.ag_text_secondary'))
+                  if (c.event.length > 0) {
+                    Text('· ' + c.event)
+                      .fontSize(FontSize.caption)
+                      .fontColor($r('app.color.ag_text_secondary'))
+                  }
+                  Blank()
+                  Text(formatRunTime(c.createdAt))
+                    .fontSize(FontSize.caption)
+                    .fontColor($r('app.color.ag_text_tertiary'))
                 }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
+                .width('100%')
               }
               .width('100%')
-              .padding({ left: Dimens.md, right: Dimens.md, top: Dimens.md, bottom: Dimens.md })
+              .padding(Dimens.md)
               .borderRadius(Radius.chip)
               .backgroundColor($r('app.color.ag_surface'))
               .margin({ left: Dimens.sm, right: Dimens.sm, top: Dimens.xs })
+              .onClick(() => {
+                this.onOpenWeb(c.htmlUrl);
+              })
             }
           }, (c: CheckRun) => c.id.toString())
+
+          if (this.store.hasMoreChecks()) {
+            ListItem() {
+              Button('加载更多流水线')
+                .fontSize(FontSize.caption)
+                .width('100%')
+                .height(40)
+                .backgroundColor(Color.Transparent)
+                .fontColor($r('app.color.ag_accent'))
+                .onClick(() => {
+                  this.store.loadChecks();
+                })
+            }
+          }
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off)
@@ -286,7 +473,9 @@ export struct RepoDetailPage {
 
   @Builder
   renderContent(): void {
-    if (this.currentTab === 0) {
+    if (this.store.isBrowsing()) {
+      this.renderBrowser()
+    } else if (this.currentTab === 0) {
       this.renderReadme()
     } else if (this.currentTab === 1) {
       this.renderFiles()
@@ -328,7 +517,9 @@ export struct RepoDetailPage {
               .color($r('app.color.ag_separator'))
 
             Column() {
-              this.segmentBar()
+              if (!this.store.isBrowsing()) {
+                this.segmentBar()
+              }
               Column() {
                 this.renderContent()
               }
@@ -348,7 +539,9 @@ export struct RepoDetailPage {
             bottom: this.metrics.desktopDockInset()
           })
         } else {
-          this.segmentBar()
+          if (!this.store.isBrowsing()) {
+            this.segmentBar()
+          }
           Column() {
             this.renderContent()
           }
@@ -376,7 +569,7 @@ export struct RepoDetailPage {
       },
       content: {
         title: {
-          mainTitle: this.store.rootLabel(),
+          mainTitle: this.store.browserTitle(),
           mainTitleId: 'repo_title'
         }
       }
